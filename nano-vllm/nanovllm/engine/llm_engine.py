@@ -74,6 +74,7 @@ class LLMEngine:
         prefill_steps = 0
         decode_total_ms = 0.0
         decode_steps = 0
+        decode_by_batch = {}  # batch_size → (steps, total_ms)
         while not self.is_finished():
             t = perf_counter()
             output, num_tokens, gpu_time_ms = self.step()
@@ -85,6 +86,11 @@ class LLMEngine:
                 decode_throughput = -num_tokens / (perf_counter() - t)
                 decode_total_ms += gpu_time_ms
                 decode_steps += 1
+                bs = -num_tokens
+                if bs not in decode_by_batch:
+                    decode_by_batch[bs] = [0, 0.0]
+                decode_by_batch[bs][0] += 1
+                decode_by_batch[bs][1] += gpu_time_ms
             pbar.set_postfix({
                 "Prefill": f"{int(prefill_throughput)}tok/s",
                 "Decode": f"{int(decode_throughput)}tok/s",
@@ -97,6 +103,9 @@ class LLMEngine:
             print(f"\n[GPU Timing] Prefill: {prefill_steps} steps, {prefill_total_ms:.1f}ms total, {prefill_total_ms/prefill_steps:.1f}ms avg/step")
         if decode_steps > 0:
             print(f"[GPU Timing] Decode:  {decode_steps} steps, {decode_total_ms:.1f}ms total, {decode_total_ms/decode_steps:.1f}ms avg/step ({1000/(decode_total_ms/decode_steps):.0f} tok/s GPU)")
+            for bs in sorted(decode_by_batch.keys()):
+                steps, t = decode_by_batch[bs]
+                print(f"           batch={bs}: {steps} steps, {t:.1f}ms total, {t/steps:.1f}ms avg ({1000/(t/steps):.0f} tok/s per-step, {bs*1000/(t/steps):.0f} tok/s total)")
         outputs = [outputs[seq_id] for seq_id in sorted(outputs.keys())]
         outputs = [{"text": self.tokenizer.decode(token_ids), "token_ids": token_ids} for token_ids in outputs]
         return outputs
