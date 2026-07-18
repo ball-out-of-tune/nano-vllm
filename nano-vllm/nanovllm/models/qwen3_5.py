@@ -44,8 +44,7 @@ class Qwen3_5FullAttention(nn.Module):
         self.k_norm = RMSNorm(head_dim, eps=rms_norm_eps)
         rotary_dim = int(head_dim * partial_rotary_factor)
         self.rotary_emb = get_rope(head_dim, rotary_dim=rotary_dim,
-                                   max_position=max_position, base=rope_theta,
-                                   interleaved=True)
+                                   max_position=max_position, base=rope_theta)
         self.attn = Attention(self.num_heads, head_dim, self.scaling, self.num_kv_heads)
 
     def forward(self, positions, hidden_states):
