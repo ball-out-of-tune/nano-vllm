@@ -40,8 +40,8 @@ class Qwen3_5FullAttention(nn.Module):
         self.v_proj = ColumnParallelLinear(hidden_size, self.total_num_kv_heads * head_dim)
         self.o_proj = RowParallelLinear(self.total_num_heads * head_dim, hidden_size)
 
-        self.q_norm = RMSNorm(head_dim, eps=rms_norm_eps)
-        self.k_norm = RMSNorm(head_dim, eps=rms_norm_eps)
+        self.q_norm = RMSNorm(head_dim, eps=rms_norm_eps, qwen3_5_style=True)
+        self.k_norm = RMSNorm(head_dim, eps=rms_norm_eps, qwen3_5_style=True)
         rotary_dim = int(head_dim * partial_rotary_factor)
         self.rotary_emb = get_rope(head_dim, rotary_dim=rotary_dim,
                                    max_position=max_position, base=rope_theta)
@@ -98,7 +98,7 @@ class Qwen3_5LinearAttention(nn.Module):
         self.dt_bias = nn.Parameter(torch.empty(linear_num_value_heads))
         self.dt_bias.weight_loader = default_weight_loader
 
-        self.norm = RMSNorm(linear_value_head_dim, eps=rms_norm_eps)
+        self.norm = RMSNorm(linear_value_head_dim, eps=rms_norm_eps, qwen3_5_style=True)
 
     def forward(self, positions, hidden_states):
         # STUB: identity pass-through (will implement SSM in Phase 3)
@@ -166,8 +166,8 @@ class Qwen3_5DecoderLayer(nn.Module):
             hidden_size=config.hidden_size,
             intermediate_size=config.intermediate_size,
         )
-        self.input_layernorm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps)
-        self.post_attention_layernorm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps)
+        self.input_layernorm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps, qwen3_5_style=True)
+        self.post_attention_layernorm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps, qwen3_5_style=True)
 
     def forward(self, positions, hidden_states, residual):
         if residual is None:
@@ -195,7 +195,7 @@ class Qwen3_5Model(nn.Module):
         self.layers = nn.ModuleList([
             Qwen3_5DecoderLayer(config, i) for i in range(config.num_hidden_layers)
         ])
-        self.norm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps)
+        self.norm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps, qwen3_5_style=True)
 
     def forward(self, input_ids, positions):
         hidden_states = self.embed_tokens(input_ids)
