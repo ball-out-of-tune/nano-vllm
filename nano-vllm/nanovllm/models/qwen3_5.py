@@ -48,22 +48,26 @@ class Qwen3_5FullAttention(nn.Module):
         self.attn = Attention(self.num_heads, head_dim, self.scaling, self.num_kv_heads)
 
     def forward(self, positions, hidden_states):
-        q = self.q_proj(hidden_states)
-        q, q_gate = q.chunk(2, dim=-1)
+        # HF: q_proj.weight rows are interleaved per-head:
+        #   [Q_h0(256), Gate_h0(256), Q_h1(256), Gate_h1(256), ...]
+        # view(-1,8,512).chunk(2,-1) matches this; chunk(2,-1).view(-1,8,256) does NOT.
+        q_gate = self.q_proj(hidden_states)                   # [N, 4096]
+        q_gate = q_gate.view(-1, self.num_heads, 2 * self.head_dim)  # [N, 8, 512]
+        q, q_gate = q_gate.chunk(2, dim=-1)                   # each [N, 8, 256]
+        q_gate = q_gate.reshape(-1, self.num_heads * self.head_dim)  # [N, 2048]
+
         k = self.k_proj(hidden_states)
         v = self.v_proj(hidden_states)
-
-        q = q.view(-1, self.num_heads, self.head_dim)
-        k = k.view(-1, self.num_kv_heads, self.head_dim)
+        k = k.view(-1, self.num_kv_heads, self.head_dim)      # [N, 2, 256]
         v = v.view(-1, self.num_kv_heads, self.head_dim)
 
         q = self.q_norm(q)
         k = self.k_norm(k)
         q, k = self.rotary_emb(positions, q, k)
 
-        o = self.attn(q, k, v).flatten(1, -1)    # [N, num_heads*head_dim] = [N, 2048]
-        o = o * torch.sigmoid(q_gate)           # output gate (before o_proj, same dim)
-        o = self.o_proj(o)                      # [N, 2048] → [N, hidden_size]
+        o = self.attn(q, k, v).flatten(1, -1)    # [N, 2048]
+        o = o * torch.sigmoid(q_gate)
+        o = self.o_proj(o)
         return o
 
 
