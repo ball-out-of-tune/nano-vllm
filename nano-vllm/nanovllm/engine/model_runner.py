@@ -6,10 +6,22 @@ from multiprocessing.shared_memory import SharedMemory
 
 from nanovllm.config import Config
 from nanovllm.engine.sequence import Sequence
-from nanovllm.models.qwen3 import Qwen3ForCausalLM
 from nanovllm.layers.sampler import Sampler
 from nanovllm.utils.context import set_context, get_context, reset_context
 from nanovllm.utils.loader import load_model
+
+
+def _create_model(hf_config):
+    """Auto-select model class based on config model_type."""
+    model_type = getattr(hf_config, "model_type", "")
+    if model_type == "qwen3_5_text":
+        from nanovllm.models.qwen3_5 import Qwen3_5ForCausalLM
+        return Qwen3_5ForCausalLM(hf_config)
+    elif model_type == "qwen3":
+        from nanovllm.models.qwen3 import Qwen3ForCausalLM
+        return Qwen3ForCausalLM(hf_config)
+    else:
+        raise ValueError(f"Unsupported model_type: {model_type}")
 
 
 class ModelRunner:
@@ -28,7 +40,7 @@ class ModelRunner:
         default_dtype = torch.get_default_dtype()
         torch.set_default_dtype(hf_config.dtype)
         torch.set_default_device("cuda")
-        self.model = Qwen3ForCausalLM(hf_config)
+        self.model = _create_model(hf_config)
         load_model(self.model, config.model)
         self.sampler = Sampler()
         self.warmup_model()
