@@ -20,7 +20,7 @@ class Qwen3_5FullAttention(nn.Module):
     """Standard GQA attention with separate Q/K/V projections + output gate."""
 
     def __init__(self, hidden_size, num_heads, num_kv_heads, head_dim,
-                 max_position, rms_norm_eps, rope_theta):
+                 max_position, rms_norm_eps, rope_theta, partial_rotary_factor=1.0):
         super().__init__()
         tp_size = dist.get_world_size()
         self.total_num_heads = num_heads
@@ -42,8 +42,10 @@ class Qwen3_5FullAttention(nn.Module):
 
         self.q_norm = RMSNorm(head_dim, eps=rms_norm_eps)
         self.k_norm = RMSNorm(head_dim, eps=rms_norm_eps)
-        self.rotary_emb = get_rope(head_dim, rotary_dim=head_dim,
-                                   max_position=max_position, base=rope_theta)
+        rotary_dim = int(head_dim * partial_rotary_factor)
+        self.rotary_emb = get_rope(head_dim, rotary_dim=rotary_dim,
+                                   max_position=max_position, base=rope_theta,
+                                   interleaved=True)
         self.attn = Attention(self.num_heads, head_dim, self.scaling, self.num_kv_heads)
 
     def forward(self, positions, hidden_states):
@@ -137,6 +139,9 @@ class Qwen3_5DecoderLayer(nn.Module):
         self.hidden_size = config.hidden_size
 
         if block_type == "full_attention":
+            partial_rotary = 1.0
+            if hasattr(config, "rope_parameters") and config.rope_parameters:
+                partial_rotary = config.rope_parameters.get("partial_rotary_factor", 1.0)
             self.self_attn = Qwen3_5FullAttention(
                 hidden_size=config.hidden_size,
                 num_heads=config.num_attention_heads,
@@ -145,6 +150,7 @@ class Qwen3_5DecoderLayer(nn.Module):
                 max_position=config.max_position_embeddings,
                 rms_norm_eps=config.rms_norm_eps,
                 rope_theta=config.rope_parameters.get("rope_theta", 10000000) if hasattr(config, "rope_parameters") else 10000000,
+                partial_rotary_factor=partial_rotary,
             )
         elif block_type == "linear_attention":
             self.linear_attn = Qwen3_5LinearAttention(
