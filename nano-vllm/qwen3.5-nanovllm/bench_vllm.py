@@ -14,8 +14,8 @@ NUM_RUNS = 5
 def main():
     seed(0)
 
-    # Try higher concurrency for 4GB VRAM
-    num_seqs = 4
+    # INT4 quantization frees ~0.8 GiB => more seqs
+    num_seqs = 64
     max_input_len = 128
     max_output_len = 64
 
@@ -31,10 +31,12 @@ def main():
     print("Loading model...")
     llm = LLM(
         model=path,
+        quantization="bitsandbytes",
+        load_format="bitsandbytes",
         enforce_eager=True,
-        max_model_len=512,
-        max_num_batched_tokens=2048,
-        max_num_seqs=16,
+        max_model_len=256,
+        max_num_batched_tokens=8192,
+        max_num_seqs=64,
         gpu_memory_utilization=0.80,
     )
 
