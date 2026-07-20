@@ -7,3 +7,6 @@ dist/
 *.log
 public/pagefind/
 docs/guides/课程资料
+nano-vllm-venv312/
+vllm-bench-venv/
+__pycache__/
