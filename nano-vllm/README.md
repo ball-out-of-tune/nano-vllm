@@ -1,66 +1,51 @@
-<p align="center">
-<img width="300" src="assets/logo.png">
-</p>
+# nano-vllm for Qwen3.5
 
-<p align="center">
-<a href="https://trendshift.io/repositories/15323" target="_blank"><img src="https://trendshift.io/api/badge/repositories/15323" alt="GeeeekExplorer%2Fnano-vllm | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
-</p>
+基于 [nano-vllm](https://github.com/GeeeekExplorer/nano-vllm) 扩展的 Qwen3.5 推理实现，支持 hybrid 架构（GatedDeltaNet SSM + Full Attention），集成 FLA Triton kernel 加速。
 
-# Nano-vLLM
+> 本项目核心框架借鉴了 [GeeeekExplorer/nano-vllm](https://github.com/GeeeekExplorer/nano-vllm)。
 
-A lightweight vLLM implementation built from scratch.
+## 性能对比（RTX 3050 Ti 4GB, Qwen3.5-0.8B）
 
-## Key Features
+| seqs | nano-vllm (fp16) | vLLM | nano/vLLM |
+|------|------------------|------|-----------|
+| 4 | 65 tok/s | 74 tok/s (fp16) | 0.89× |
+| 24 | 321 tok/s | 327 tok/s (INT4) | 0.98× |
+| 32 | ~420 tok/s | ~441 tok/s (INT4) | 0.95× |
+| 48 | ~629 tok/s | ~364 tok/s (INT4) | 1.73× |
+| 64 | ~758 tok/s | OOM | — |
 
-* 🚀 **Fast offline inference** - Comparable inference speeds to vLLM
-* 📖 **Readable codebase** - Clean implementation in ~ 1,200 lines of Python code
-* ⚡ **Optimization Suite** - Prefix caching, Tensor Parallelism, Torch compilation, CUDA graph, etc.
+## 快速开始
 
-## Installation
-
-```bash
-pip install git+https://github.com/GeeeekExplorer/nano-vllm.git
-```
-
-## Model Download
-
-To download the model weights manually, use the following command:
-```bash
-huggingface-cli download --resume-download Qwen/Qwen3-0.6B \
-  --local-dir ~/huggingface/Qwen3-0.6B/ \
-  --local-dir-use-symlinks False
-```
-
-## Quick Start
-
-See `example.py` for usage. The API mirrors vLLM's interface with minor differences in the `LLM.generate` method:
 ```python
 from nanovllm import LLM, SamplingParams
-llm = LLM("/YOUR/MODEL/PATH", enforce_eager=True, tensor_parallel_size=1)
-sampling_params = SamplingParams(temperature=0.6, max_tokens=256)
-prompts = ["Hello, Nano-vLLM."]
-outputs = llm.generate(prompts, sampling_params)
-outputs[0]["text"]
+from transformers import AutoTokenizer
+
+tokenizer = AutoTokenizer.from_pretrained("Qwen3.5-0.8B")
+llm = LLM("Qwen3.5-0.8B", enforce_eager=True, max_model_len=512)
+
+prompt = tokenizer.apply_chat_template(
+    [{"role": "user", "content": "Introduce yourself"}],
+    tokenize=False, add_generation_prompt=True,
+)
+outputs = llm.generate([prompt], SamplingParams(temperature=0.8, max_tokens=128))
+print(outputs[0]["text"])
+```
+
+## 安装
+
+```bash
+pip install torch==2.5.1 transformers==4.51.0 flash-attn
+pip install "flash-linear-attention<0.4"  # FLA Triton kernel（SSM 加速）
 ```
 
 ## Benchmark
 
-See `bench.py` for benchmark.
+```bash
+# nano-vllm
+python qwen3.5-nanovllm/bench_nano.py
 
-**Test Configuration:**
-- Hardware: RTX 4070 Laptop (8GB)
-- Model: Qwen3-0.6B
-- Total Requests: 256 sequences
-- Input Length: Randomly sampled between 100–1024 tokens
-- Output Length: Randomly sampled between 100–1024 tokens
+# vLLM（需独立 venv）
+python qwen3.5-nanovllm/bench_vllm.py
+```
 
-**Performance Results:**
-| Inference Engine | Output Tokens | Time (s) | Throughput (tokens/s) |
-|----------------|-------------|----------|-----------------------|
-| vLLM           | 133,966     | 98.37    | 1361.84               |
-| Nano-vLLM      | 133,966     | 93.41    | 1434.13               |
-
-
-## Star History
-
-[![Star History Chart](https://api.star-history.com/svg?repos=GeeeekExplorer/nano-vllm&type=Date)](https://www.star-history.com/#GeeeekExplorer/nano-vllm&Date)
+评测方法：`seed(0)`、随机 token ID、`ignore_eos=True`、`sum(max_tokens)/time`、预热 + 多轮平均。
