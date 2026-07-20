@@ -1,4 +1,7 @@
 import os
+import torch._dynamo
+torch._dynamo.config.suppress_errors = True
+
 from nanovllm import LLM, SamplingParams
 from transformers import AutoTokenizer
 

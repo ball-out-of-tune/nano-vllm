@@ -49,10 +49,10 @@ class LLMEngine:
     def step(self):
         seqs, is_prefill = self.scheduler.schedule()
         num_tokens = sum(seq.num_scheduled_tokens for seq in seqs) if is_prefill else -len(seqs)
-        token_ids = self.model_runner.call("run", seqs, is_prefill)
+        token_ids, gpu_time_ms = self.model_runner.call("run", seqs, is_prefill)
         self.scheduler.postprocess(seqs, token_ids, is_prefill)
         outputs = [(seq.seq_id, seq.completion_token_ids) for seq in seqs if seq.is_finished]
-        return outputs, num_tokens
+        return outputs, num_tokens, gpu_time_ms
 
     def is_finished(self):
         return self.scheduler.is_finished()
@@ -70,13 +70,27 @@ class LLMEngine:
             self.add_request(prompt, sp)
         outputs = {}
         prefill_throughput = decode_throughput = 0.
+        prefill_total_ms = 0.0
+        prefill_steps = 0
+        decode_total_ms = 0.0
+        decode_steps = 0
+        decode_by_batch = {}  # batch_size → (steps, total_ms)
         while not self.is_finished():
             t = perf_counter()
-            output, num_tokens = self.step()
+            output, num_tokens, gpu_time_ms = self.step()
             if num_tokens > 0:
                 prefill_throughput = num_tokens / (perf_counter() - t)
+                prefill_total_ms += gpu_time_ms
+                prefill_steps += 1
             else:
                 decode_throughput = -num_tokens / (perf_counter() - t)
+                decode_total_ms += gpu_time_ms
+                decode_steps += 1
+                bs = -num_tokens
+                if bs not in decode_by_batch:
+                    decode_by_batch[bs] = [0, 0.0]
+                decode_by_batch[bs][0] += 1
+                decode_by_batch[bs][1] += gpu_time_ms
             pbar.set_postfix({
                 "Prefill": f"{int(prefill_throughput)}tok/s",
                 "Decode": f"{int(decode_throughput)}tok/s",
@@ -85,6 +99,13 @@ class LLMEngine:
                 outputs[seq_id] = token_ids
                 pbar.update(1)
         pbar.close()
+        if prefill_steps > 0:
+            print(f"\n[GPU Timing] Prefill: {prefill_steps} steps, {prefill_total_ms:.1f}ms total, {prefill_total_ms/prefill_steps:.1f}ms avg/step")
+        if decode_steps > 0:
+            print(f"[GPU Timing] Decode:  {decode_steps} steps, {decode_total_ms:.1f}ms total, {decode_total_ms/decode_steps:.1f}ms avg/step ({1000/(decode_total_ms/decode_steps):.0f} tok/s GPU)")
+            for bs in sorted(decode_by_batch.keys()):
+                steps, t = decode_by_batch[bs]
+                print(f"           batch={bs}: {steps} steps, {t:.1f}ms total, {t/steps:.1f}ms avg ({1000/(t/steps):.0f} tok/s per-step, {bs*1000/(t/steps):.0f} tok/s total)")
         outputs = [outputs[seq_id] for seq_id in sorted(outputs.keys())]
         outputs = [{"text": self.tokenizer.decode(token_ids), "token_ids": token_ids} for token_ids in outputs]
         return outputs
